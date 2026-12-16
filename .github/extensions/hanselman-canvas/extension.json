@@ -4,7 +4,7 @@
   "canvases": [
     {
       "id": "hanselman-canvas",
-      "displayName": "GitHub Portfolio",
+      "displayName": "HanselmanCanvas",
       "description": "Show all repositories accessible to the signed-in GitHub account, with open work, review requests, and recent activity.",
       "actions": [
         {
