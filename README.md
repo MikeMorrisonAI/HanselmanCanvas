@@ -2,7 +2,7 @@
 
 A personal GitHub portfolio dashboard for the GitHub Copilot App. It presents repositories as a filterable card wall with open-work counts, review requests, recent activity, and local “caught up” markers.
 
-This is an independent project inspired by the dashboard shown in Scott Hanselman's post. It is not affiliated with or endorsed by Scott Hanselman or GitHub.
+This independent project was inspired by Scott Hanselman's video, [Folks are sleeping on GitHub Copilot App with Canvases and Multi-model Reviews plus LOCAL AI](https://www.youtube.com/watch?v=l9jMXGM3Lq0&t=1s). It is not affiliated with or endorsed by Scott Hanselman or GitHub.
 
 ## What it shows
 
