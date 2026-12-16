@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { createCanvas, joinSession } from "@microsoft/copilot-sdk/extension";
 import manifest from "./extension.json" with { type: "json" };
+import { createCapabilities } from "./capabilities.mjs";
 
 const execFileAsync = promisify(execFile);
 const instances = new Map();
@@ -230,7 +231,10 @@ async function refreshDashboard(entry) {
                 openIssues: repository.openIssues.totalCount,
                 openPullRequests: repository.openPullRequests.totalCount,
                 needsYou: repository.assignedIssues.totalCount + reviews.length,
+                assignedIssueCount: repository.assignedIssues.totalCount,
+                assignedItems: assigned,
                 reviewRequests: reviews.length,
+                requestedReviews: reviews,
                 latest: activity.latest,
                 activityAt: activity.activityAt,
                 botActivity: activity.botActivity,
@@ -293,7 +297,7 @@ function readRequestBody(request) {
         request.setEncoding("utf8");
         request.on("data", (chunk) => {
             body += chunk;
-            if (body.length > 4096) {
+            if (body.length > 65536) {
                 reject(new Error("Request body is too large."));
                 request.destroy();
             }
@@ -309,7 +313,7 @@ function readRequestBody(request) {
     });
 }
 
-function renderHtml() {
+function renderHtml(token) {
     return `<!doctype html>
 <html lang="en">
   <head>
@@ -329,6 +333,7 @@ function renderHtml() {
         --card-bg: #3b2439; --badge-border: #8da7ed; --badge-text: #bfd0ff;
         --card-separator: #5b3e56; --latest-link: #f4e7f2; --done: #b6d6c3;
         --empty: #d1c1d0; --error-text: #ffd3d7; --error-border: #aa5968;
+        --work-button-bg: #51374d; --work-button-border: #957a90; --work-button-hover: #76516e;
       }
       :root[data-portfolio-theme="light"] {
         color-scheme: light;
@@ -341,6 +346,7 @@ function renderHtml() {
         --card-bg: #ffffff; --badge-border: #6478bb; --badge-text: #354c94;
         --card-separator: #e2d9e2; --latest-link: #342539; --done: #23603f;
         --empty: #594b5b; --error-text: #922b3b; --error-border: #aa5968;
+        --work-button-bg: #f6f0f6; --work-button-border: #aa96aa; --work-button-hover: #c4acc6;
       }
       * { box-sizing: border-box; }
       body {
@@ -355,6 +361,9 @@ function renderHtml() {
         padding: 9px 13px; cursor: pointer; white-space: nowrap;
       }
       button:hover, select:hover { background: var(--hover); }
+      button.close-button, button.close-button:hover {
+        background: var(--text); color: var(--page); border-color: var(--text);
+      }
       button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible {
         outline: 2px solid var(--accent); outline-offset: 2px;
       }
@@ -403,10 +412,34 @@ function renderHtml() {
         background: var(--input-bg); padding: 11px 14px;
       }
       input::placeholder { color: var(--muted); }
+      .capabilities { border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin: 16px 0; }
+      .capabilities label { display: block; margin: 8px 0; }
+      .capabilities input[type="checkbox"] { width: auto; }
+      .capabilities textarea { width: 100%; min-height: 80px; background: var(--input-bg); color: inherit; font: inherit; }
+      .capabilities pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+      .capabilities .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+      #work-content button:not(.close-button) { background: var(--work-button-bg); border-color: var(--work-button-border); }
+      #work-content button:not(.close-button):hover,
+      #work-content button:not(.close-button):focus-visible {
+        background: var(--work-button-hover); border-color: var(--text);
+        box-shadow: inset 0 0 0 1px var(--text);
+      }
+      dialog { max-width: min(720px, 90vw); max-height: 85vh; background: var(--card-bg); color: var(--text); border: 1px solid var(--border); border-radius: 10px; }
+      dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 55vh; overflow: auto; }
       .filters, .periods, .viewmodes, .sorters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
       .selected { border-color: var(--accent) !important; color: var(--selected-text); box-shadow: inset 0 0 0 1px var(--accent); }
       .sorters { color: var(--muted); }
       .sorters select { background: var(--input-bg); }
+      :is(.nav, .intro, .filters, .periods, .viewmodes, .card) button:not(.selected):not(.close-button):not(:disabled),
+      .sorters select {
+        background: var(--work-button-bg); border-color: var(--work-button-border);
+      }
+      :is(.nav, .intro, .filters, .periods, .viewmodes, .card) button:not(.selected):not(.close-button):not(:disabled):is(:hover, :focus-visible),
+      .sorters select:is(:hover, :focus-visible) {
+        background: var(--work-button-hover); border-color: var(--text);
+        box-shadow: inset 0 0 0 1px var(--text);
+      }
+      :is(.filters, .periods, .viewmodes) button.selected { background: var(--selected-bg); }
       .snapshot { color: var(--muted); font-size: 12px; margin: 7px 0 18px; }
       .repo-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
       .repo-grid.compact { grid-template-columns: 1fr; gap: 8px; }
@@ -418,9 +451,13 @@ function renderHtml() {
       .card h3 { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
       .card-sub { margin-top: 4px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
       .badge { flex: 0 0 auto; padding: 3px 9px; border: 1px solid var(--badge-border); border-radius: 20px; color: var(--badge-text); font-size: 11px; }
-      .counts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 16px 0 13px; }
+      .counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 16px 0 13px; }
       .count strong { display: block; font-size: 27px; font-weight: 500; line-height: 1.15; }
       .count span { color: var(--muted); font-size: 12px; }
+      .count .count-action {
+        display: block; width: 100%; min-height: 48px; margin-top: 8px; padding: 5px 8px;
+        font-size: 11px; white-space: normal; overflow-wrap: anywhere; text-align: center;
+      }
       .latest { min-height: 38px; border-top: 1px solid var(--card-separator); padding-top: 10px; overflow-wrap: anywhere; }
       .latest a { color: var(--latest-link); }
       .latest small { display: block; color: var(--muted); margin-top: 4px; }
@@ -474,10 +511,27 @@ function renderHtml() {
         <div>
           <div class="eyebrow">Forward motion</div>
           <h2>What moved while you were away?</h2>
-          <p>Changes across your GitHub projects. Read-only triage helps you choose the next move.</p>
+          <p>Changes across your GitHub projects, with optional GitHub actions.</p>
         </div>
         <button class="primary" id="refresh" type="button">Refresh repos</button>
       </div>
+      <details class="capabilities">
+        <summary>Optional capabilities</summary>
+        <p>Changes start off each time the canvas opens. Every operation requires separate confirmation.</p>
+        <label><input id="enable-writes" type="checkbox" disabled /> Enable GitHub issue, pull request, and review changes</label>
+        <p id="capability-message" role="status"></p>
+      </details>
+      <dialog id="work-dialog" class="capabilities">
+        <h3 id="work-heading"></h3>
+        <div id="work-content"></div>
+        <p id="work-message" role="status"></p>
+        <button type="button" id="close-work" class="close-button">Close</button>
+      </dialog>
+      <dialog id="confirmation">
+        <h3>Confirm operation</h3>
+        <pre id="confirmation-details"></pre>
+        <form method="dialog"><button value="cancel">Cancel</button> <button class="primary" value="confirm">Confirm</button></form>
+      </dialog>
       <p class="summary" id="summary">Loading repositories…</p>
       <div class="toolbar">
         <label class="search"><input id="search" type="search" placeholder="Find any collected project" aria-label="Search repositories" /></label>
@@ -521,6 +575,17 @@ function renderHtml() {
       <div id="repos" class="repo-grid"><p class="loading">Connecting to GitHub…</p></div>
     </main>
     <script>
+      const capabilityToken = ${JSON.stringify(token)};
+      async function fetchCanvas(path, options) {
+        try {
+          return await fetch(path, options);
+        } catch (error) {
+          const uncertain = path === "/api/capabilities/confirm"
+            ? " The GitHub change may have completed; check GitHub before retrying."
+            : "";
+          throw new Error("Dashboard connection lost. Reopen HanselmanCanvas to reconnect." + uncertain, { cause: error });
+        }
+      }
       const themeButton = document.getElementById("theme-toggle");
       function applyTheme(theme) {
         document.documentElement.dataset.portfolioTheme = theme;
@@ -528,7 +593,7 @@ function renderHtml() {
         themeButton.setAttribute("aria-label", label);
         themeButton.title = label;
       }
-      fetch("/api/theme").then((response) => {
+      fetchCanvas("/api/theme").then((response) => {
         if (!response.ok) throw new Error("Could not load the saved theme.");
         return response.json();
       }).then(({ theme }) => {
@@ -541,7 +606,7 @@ function renderHtml() {
         const theme = document.documentElement.dataset.portfolioTheme === "light" ? "dark" : "light";
         themeButton.disabled = true;
         try {
-          const response = await fetch("/api/theme", {
+          const response = await fetchCanvas("/api/theme", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ theme }),
@@ -560,6 +625,163 @@ function renderHtml() {
       let period = "current";
       let layout = "wall";
       const byId = (id) => document.getElementById(id);
+      async function capabilityRequest(path, body) {
+        const response = await fetchCanvas(path, {
+          method: "POST", headers: { "Content-Type": "application/json", "X-Canvas-Token": capabilityToken },
+          body: JSON.stringify(body),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Request failed.");
+        return result;
+      }
+      function showCapabilityError(error) { byId("capability-message").textContent = error.message; }
+      capabilityRequest("/api/capabilities/state", {}).then((state) => {
+        byId("enable-writes").checked = state.writes;
+        byId("enable-writes").disabled = false;
+      }).catch(showCapabilityError);
+      byId("enable-writes").addEventListener("change", async (event) => {
+          const checkbox = event.target;
+          checkbox.disabled = true;
+          try {
+            const state = await capabilityRequest("/api/capabilities/settings", { name: "writes", enabled: checkbox.checked });
+            checkbox.checked = state.writes;
+            byId("capability-message").textContent = "";
+          } catch (error) {
+            checkbox.checked = !checkbox.checked;
+            showCapabilityError(error);
+          } finally { checkbox.disabled = false; }
+      });
+      async function prepareAndConfirm(path, input) {
+        const prepared = await capabilityRequest(path, input);
+        const dialog = byId("confirmation");
+        byId("confirmation-details").textContent = JSON.stringify(prepared.summary, null, 2);
+        const confirmed = await new Promise((resolve) => {
+          dialog.addEventListener("close", () => resolve(dialog.returnValue === "confirm"), { once: true });
+          dialog.returnValue = "cancel";
+          dialog.showModal();
+        });
+        if (!confirmed) return null;
+        return capabilityRequest("/api/capabilities/confirm", { id: prepared.id });
+      }
+      byId("close-work").addEventListener("click", () => byId("work-dialog").close());
+      function workButton(label, action, className = "") {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = className;
+        button.textContent = label;
+        button.addEventListener("click", async () => {
+          button.disabled = true;
+          byId("work-message").textContent = "";
+          try { await action(); } catch (error) { byId("work-message").textContent = error.message; }
+          finally { button.disabled = false; }
+        });
+        return button;
+      }
+      function field(label, value, multiline = false) {
+        const wrapper = document.createElement("label");
+        wrapper.textContent = label;
+        const input = document.createElement(multiline ? "textarea" : "input");
+        input.value = value || "";
+        wrapper.append(input);
+        byId("work-content").append(wrapper);
+        return input;
+      }
+      function openWork(title) {
+        byId("work-heading").textContent = title;
+        byId("work-content").replaceChildren();
+        byId("work-message").textContent = "";
+        if (!byId("work-dialog").open) byId("work-dialog").showModal();
+      }
+      function displayYourWork(repo) {
+        openWork(repo.name + " · Assigned issues & reviews");
+        const groups = [
+          ["Assigned issues", repo.assignedItems, "issue", false],
+          ["Review requests", repo.requestedReviews, "pull", true],
+        ];
+        for (const [label, items, kind, isReview] of groups) {
+          const heading = document.createElement("h4");
+          heading.textContent = label;
+          byId("work-content").append(heading);
+          if (!items.length) {
+            const empty = document.createElement("p");
+            empty.textContent = "None found in this snapshot.";
+            byId("work-content").append(empty);
+          }
+          for (const item of items) {
+            const row = document.createElement("p");
+            row.append(workButton("#" + item.number + " " + item.title, () => displayItem(repo.name, kind, item.number, isReview)));
+            byId("work-content").append(row);
+          }
+        }
+        if (repo.assignedItems.length < repo.assignedIssueCount) {
+          byId("work-message").textContent = "Some assigned issues are missing from this snapshot. Open Issues to see all open items.";
+        }
+      }
+      async function displayItems(repo, kind) {
+        openWork(repo + " · Open " + (kind === "issue" ? "issues" : "pull requests"));
+        byId("work-message").textContent = "Loading…";
+        const items = await capabilityRequest("/api/capabilities/items", { repository: repo, kind });
+        byId("work-message").textContent = items.length ? "" : "No open items.";
+        for (const item of items) {
+          const row = document.createElement("p");
+          row.append(workButton("#" + item.number + " " + item.title, () => displayItem(repo, kind, item.number)));
+          byId("work-content").append(row);
+        }
+        byId("work-content").append(workButton("Create " + (kind === "issue" ? "issue" : "pull request"), () => displayEditor(repo, kind)));
+      }
+      async function displayItem(repo, kind, number, isReview = false) {
+        openWork(repo + " · " + (isReview ? "Review request" : kind === "issue" ? "Issue" : "Pull request") + " #" + number);
+        byId("work-message").textContent = "Loading…";
+        const item = await capabilityRequest("/api/capabilities/item", { repository: repo, kind, number });
+        byId("work-message").textContent = "";
+        const title = document.createElement("h4"); title.textContent = item.title;
+        const body = document.createElement("pre"); body.textContent = item.body || "(No description)";
+        byId("work-content").append(title, body);
+        const url = safeLink(item.url);
+        if (url) {
+          const link = document.createElement("a");
+          link.href = url; link.target = "_blank"; link.rel = "noopener noreferrer";
+          link.textContent = isReview ? "View changes and discussion on GitHub" : "Open on GitHub";
+          byId("work-content").append(link, document.createElement("p"));
+        }
+        if (isReview) {
+          const comment = field("Review comment", "", true);
+          const select = document.createElement("select");
+          for (const [value, label] of [["COMMENT", "Comment"], ["APPROVE", "Approve"], ["REQUEST_CHANGES", "Request changes"]]) {
+            const option = document.createElement("option"); option.value = value; option.textContent = label; select.append(option);
+          }
+          byId("work-content").append(select, workButton("Submit review", async () => {
+            const result = await prepareAndConfirm("/api/capabilities/github-review", { repository: repo, number, event: select.value, body: comment.value, head: item.head });
+            byId("work-message").textContent = result ? "Review submitted: " + result.url : "Review cancelled.";
+          }));
+        } else {
+          byId("work-content").append(
+            workButton("Edit", () => displayEditor(repo, kind, item)),
+            workButton("Close " + (kind === "issue" ? "issue" : "pull request"), async () => {
+              const result = await prepareAndConfirm("/api/capabilities/write", { repository: repo, kind, operation: "close", number, updatedAt: item.updatedAt });
+              byId("work-message").textContent = result ? "Closed: " + result.url : "Close cancelled.";
+            }, "close-button"),
+          );
+        }
+      }
+      function displayEditor(repo, kind, item) {
+        openWork(repo + " · " + (item ? "Edit #" + item.number : "Create " + (kind === "issue" ? "issue" : "pull request")));
+        const title = field("Title", item?.title);
+        const body = field("Body", item?.body, true);
+        let head, base;
+        if (!item && kind === "pull") {
+          head = field("Head branch", "");
+          base = field("Base branch", "");
+        }
+        byId("work-content").append(workButton(item ? "Save changes" : "Create", async () => {
+          const result = await prepareAndConfirm("/api/capabilities/write", {
+            repository: repo, kind, operation: item ? "edit" : "create",
+            number: item?.number, updatedAt: item?.updatedAt, title: title.value, body: body.value,
+            head: head?.value, base: base?.value,
+          });
+          byId("work-message").textContent = result ? "GitHub change succeeded: " + result.url : "Change cancelled.";
+        }));
+      }
       function escapeText(element, value) { element.textContent = value ?? ""; }
       function safeLink(url) {
         try {
@@ -629,10 +851,10 @@ function renderHtml() {
 
         const counts = document.createElement("div");
         counts.className = "counts";
-        for (const [number, label] of [
-          [repo.openIssues, "open issues"],
-          [repo.openPullRequests, "open PRs"],
-          [repo.needsYou, "waiting on you"],
+        for (const [number, label, actionLabel, action] of [
+          [repo.openIssues, "open issues", "Issues", () => displayItems(repo.name, "issue")],
+          [repo.openPullRequests, "open PRs", "Pull requests", () => displayItems(repo.name, "pull")],
+          [repo.needsYou, "waiting on you", "Assigned issues & reviews", () => displayYourWork(repo)],
         ]) {
           const count = document.createElement("div");
           count.className = "count";
@@ -641,9 +863,19 @@ function renderHtml() {
           const caption = document.createElement("span");
           caption.textContent = label;
           count.append(value, caption);
+          if (label !== "waiting on you" || number > 0) {
+            count.append(workButton(actionLabel, action, "count-action"));
+          }
           counts.append(count);
         }
         card.append(counts);
+        if (filter === "reviews") {
+          for (const item of repo.requestedReviews || []) {
+            const row = document.createElement("p");
+            row.append(workButton("Review #" + item.number + " " + item.title, () => displayItem(repo.name, "pull", item.number, true)));
+            card.append(row);
+          }
+        }
 
         const latest = document.createElement("div");
         latest.className = "latest";
@@ -706,7 +938,7 @@ function renderHtml() {
           : local.detail;
         escapeText(byId("summary"), summary(dashboard));
         escapeText(byId("snapshot"), "Snapshot: " + new Date(dashboard.updatedAt).toLocaleString() +
-          " · Human activity first; activity is based on pushes and open issue/PR updates. Reviews shows GitHub requests, not multi-model runs.");
+          " · Activity is based on pushes and open issue/PR updates. Reviews shows requests awaiting your review.");
 
         const query = byId("search").value.trim().toLowerCase();
         const now = Date.now();
@@ -759,7 +991,7 @@ function renderHtml() {
         byId("refresh").disabled = true;
         byId("refresh").textContent = "Refreshing…";
         try {
-          const response = await fetch("/api/refresh", { method: "POST" });
+          const response = await fetchCanvas("/api/refresh", { method: "POST" });
           if (!response.ok) throw new Error("Refresh failed (HTTP " + response.status + ").");
           dashboard = await response.json();
           render();
@@ -772,7 +1004,7 @@ function renderHtml() {
       }
       async function markCaughtUp(name) {
         try {
-          const response = await fetch("/api/caught-up", {
+          const response = await fetchCanvas("/api/caught-up", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ repository: name }),
@@ -807,7 +1039,7 @@ function renderHtml() {
       byId("sort").addEventListener("change", render);
       byId("limit").addEventListener("change", render);
       byId("refresh").addEventListener("click", refresh);
-      fetch("/api/status").then((response) => response.json()).then((data) => {
+      fetchCanvas("/api/status").then((response) => response.json()).then((data) => {
         dashboard = data;
         render();
       }).catch((error) => {
@@ -828,7 +1060,7 @@ async function startServer(entry) {
                     "Content-Type": "text/html; charset=utf-8",
                     "Cache-Control": "no-store",
                 });
-                response.end(renderHtml());
+                response.end(renderHtml(entry.capabilities.token));
                 return;
             }
             if (request.method === "GET" && pathname === "/api/status") {
@@ -837,6 +1069,27 @@ async function startServer(entry) {
             }
             if (request.method === "GET" && pathname === "/api/theme") {
                 sendJson(response, 200, { theme: await readTheme() });
+                return;
+            }
+            if (request.method === "POST" && pathname.startsWith("/api/capabilities/")) {
+                if (request.headers.origin !== entry.serverInfo.url.slice(0, -1) ||
+                    request.headers["x-canvas-token"] !== entry.capabilities.token ||
+                    !request.headers["content-type"]?.startsWith("application/json")) {
+                    sendJson(response, 403, { error: "Request is not authorized." });
+                    return;
+                }
+                const body = await readRequestBody(request);
+                const capabilities = entry.capabilities;
+                let result;
+                if (pathname === "/api/capabilities/state") result = capabilities.settings();
+                else if (pathname === "/api/capabilities/settings") result = capabilities.setEnabled(body.name, body.enabled);
+                else if (pathname === "/api/capabilities/items") result = await capabilities.listItems(body);
+                else if (pathname === "/api/capabilities/item") result = await capabilities.getItem(body);
+                else if (pathname === "/api/capabilities/write") result = await capabilities.prepareWrite(body);
+                else if (pathname === "/api/capabilities/github-review") result = await capabilities.prepareGithubReview(body);
+                else if (pathname === "/api/capabilities/confirm") result = await capabilities.confirm(body.id);
+                else { sendJson(response, 404, { error: "Not found." }); return; }
+                sendJson(response, 200, result);
                 return;
             }
             if (request.method === "POST" && pathname === "/api/theme") {
@@ -897,7 +1150,15 @@ await joinSession({
                 open: async (ctx) => {
                     let entry = instances.get(ctx.instanceId);
                     if (!entry) {
-                        entry = { status: { available: false, detail: "Loading GitHub repositories…" } };
+                        entry = {
+                            status: { available: false, detail: "Loading GitHub repositories…" },
+                            capabilities: createCapabilities({
+                                confirmUser: async (_capability, summary) => {
+                                    if (!ctx.session.capabilities.ui?.elicitation) throw new Error("Host confirmation is unavailable; the operation was not performed.");
+                                    return ctx.session.ui.confirm(`Confirm GitHub change:\n\n${JSON.stringify(summary, null, 2)}`);
+                                },
+                            }),
+                        };
                         entry.serverInfo = await startServer(entry);
                         instances.set(ctx.instanceId, entry);
                     }
