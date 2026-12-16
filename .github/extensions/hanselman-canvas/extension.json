@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "initialization": "module",
+  "canvases": [
+    {
+      "id": "hanselman-canvas",
+      "displayName": "GitHub Portfolio",
+      "description": "Show all repositories accessible to the signed-in GitHub account, with open work, review requests, and recent activity.",
+      "actions": [
+        {
+          "name": "refresh",
+          "description": "Refresh the signed-in account's repositories, issues, pull requests, and review requests."
+        },
+        {
+          "name": "mark_caught_up",
+          "description": "Mark a repository as caught up so later activity can be distinguished.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "repository": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": ["repository"],
+            "additionalProperties": false
+          }
+        }
+      ]
+    }
+  ]
+}
