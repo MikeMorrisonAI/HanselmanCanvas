@@ -9,6 +9,7 @@ This independent project was inspired by Scott Hanselman's video, [Folks are sle
 - Repositories visible to the active GitHub CLI account, including owned, collaborator, and organization-member repositories.
 - Open issue and pull-request counts, issues assigned to you, and pull requests with review requested from you.
 - Recent repository, issue, and pull-request activity, with search, time filters, sorting, wall/compact layouts, and archive filters.
+- A repository address beneath each card title, and a light/dark theme switch beneath the dashboard subtitle. The theme choice is saved locally.
 - A “Caught up” control. Its timestamps are stored locally under `$COPILOT_HOME/extensions/hanselman-canvas/artifacts/`; they are not written to GitHub.
 - An optional Ollama status indicator. It checks `http://127.0.0.1:11434/api/tags` and lists the number of locally installed models when available.
 

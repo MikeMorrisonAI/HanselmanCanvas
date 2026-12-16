@@ -17,6 +17,30 @@ const caughtUpPath = join(
     "artifacts",
     "caught-up.json",
 );
+const themePath = join(dirname(caughtUpPath), "theme.json");
+
+async function readTheme() {
+    try {
+        const data = JSON.parse(await readFile(themePath, "utf8"));
+        if (data.theme !== "dark" && data.theme !== "light") {
+            throw new Error("Saved dashboard theme must be dark or light.");
+        }
+        return data.theme;
+    } catch (error) {
+        if (error.code === "ENOENT") return "dark";
+        throw error;
+    }
+}
+
+async function writeTheme(theme) {
+    if (theme !== "dark" && theme !== "light") {
+        throw new Error("Dashboard theme must be dark or light.");
+    }
+    await mkdir(dirname(themePath), { recursive: true });
+    const temporaryPath = `${themePath}.${process.pid}.tmp`;
+    await writeFile(temporaryPath, JSON.stringify({ theme }), "utf8");
+    await rename(temporaryPath, themePath);
+}
 
 async function run(command, args) {
     const { stdout } = await execFileAsync(command, args, {
@@ -291,90 +315,121 @@ function renderHtml() {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="color-scheme" content="dark light" />
     <title>GitHub portfolio</title>
     <style>
-      :root { --status-bar-color: #321b30; }
+      :root {
+        color-scheme: dark;
+        --status-bar-color: #321b30;
+        --page: #321b30; --text: #f5eaf2; --border: #70556c; --hover: #49304a;
+        --accent: #aebeff; --link: #c2ceff; --separator: #684b63; --logo-border: #846d81;
+        --muted: #c4b1c1; --account-text: #d7c6d4; --selected-bg: #51425f;
+        --selected-text: #c6d1ff; --intro-text: #c8b7c8; --primary-bg: #50415e;
+        --primary-border: #756588; --summary: #d3c4d2; --input-bg: #3a2438;
+        --card-bg: #3b2439; --badge-border: #8da7ed; --badge-text: #bfd0ff;
+        --card-separator: #5b3e56; --latest-link: #f4e7f2; --done: #b6d6c3;
+        --empty: #d1c1d0; --error-text: #ffd3d7; --error-border: #aa5968;
+      }
+      :root[data-portfolio-theme="light"] {
+        color-scheme: light;
+        --status-bar-color: #faf7fb;
+        --page: #faf7fb; --text: #2f1e30; --border: #c8b9c9; --hover: #eee5ef;
+        --accent: #4a59a8; --link: #344a9b; --separator: #d7cbd6; --logo-border: #ac9aac;
+        --muted: #665667; --account-text: #59455a; --selected-bg: #e5ddf0;
+        --selected-text: #303e86; --intro-text: #665667; --primary-bg: #e6ddef;
+        --primary-border: #aa98bb; --summary: #574659; --input-bg: #ffffff;
+        --card-bg: #ffffff; --badge-border: #6478bb; --badge-text: #354c94;
+        --card-separator: #e2d9e2; --latest-link: #342539; --done: #23603f;
+        --empty: #594b5b; --error-text: #922b3b; --error-border: #aa5968;
+      }
       * { box-sizing: border-box; }
       body {
         margin: 0; min-height: 100vh; padding: 0 28px 36px;
-        background: #321b30; color: #f5eaf2;
+        background: var(--page); color: var(--text);
         font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
         font-size: 14px; line-height: 1.45;
       }
       button, input, select { font: inherit; color: inherit; }
       button, select {
-        border: 1px solid #70556c; border-radius: 9px; background: transparent;
+        border: 1px solid var(--border); border-radius: 9px; background: transparent;
         padding: 9px 13px; cursor: pointer; white-space: nowrap;
       }
-      button:hover, select:hover { background: #49304a; }
+      button:hover, select:hover { background: var(--hover); }
       button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible {
-        outline: 2px solid #aebeff; outline-offset: 2px;
+        outline: 2px solid var(--accent); outline-offset: 2px;
       }
-      a { color: #c2ceff; text-decoration: none; }
+      a { color: var(--link); text-decoration: none; }
       a:hover { text-decoration: underline; }
       .topbar {
         min-height: 78px; display: flex; align-items: center; gap: 20px;
-        border-bottom: 1px solid #684b63; margin: 0 -28px 28px; padding: 12px 40px;
+        border-bottom: 1px solid var(--separator); margin: 0 -28px 28px; padding: 12px 40px;
       }
       .brand { display: flex; align-items: center; gap: 13px; min-width: 230px; }
       .logo {
         display: grid; place-items: center; width: 48px; height: 48px;
-        border: 1px solid #846d81; border-radius: 13px; font-size: 20px; font-weight: 700;
+        border: 1px solid var(--logo-border); border-radius: 13px; font-size: 20px; font-weight: 700;
       }
       .brand h1 { margin: 0; font-size: 21px; line-height: 1.2; }
-      .brand p { margin: 2px 0 0; color: #c4b1c1; }
-      .account {
-        margin-left: auto; border: 1px solid #70556c; border-radius: 20px;
-        padding: 5px 12px; color: #d7c6d4;
+      .brand p { margin: 2px 0 0; color: var(--muted); }
+      .theme-toggle {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 32px; height: 32px; padding: 5px; margin-top: 6px;
       }
-      .updated { color: #c4b1c1; white-space: nowrap; }
+      .theme-toggle svg { width: 18px; height: 18px; }
+      .theme-toggle .moon { display: none; }
+      :root[data-portfolio-theme="light"] .theme-toggle .sun { display: none; }
+      :root[data-portfolio-theme="light"] .theme-toggle .moon { display: block; }
+      .account {
+        margin-left: auto; border: 1px solid var(--border); border-radius: 20px;
+        padding: 5px 12px; color: var(--account-text);
+      }
+      .updated { color: var(--muted); white-space: nowrap; }
       .nav { display: flex; align-items: center; gap: 5px; }
       .nav button { border-color: transparent; padding: 10px 15px; font-size: 15px; }
-      .nav button.selected { background: #51425f; color: #c6d1ff; }
+      .nav button.selected { background: var(--selected-bg); color: var(--selected-text); }
       main { max-width: 1680px; margin: 0 auto; }
-      .eyebrow { color: #aebeff; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+      .eyebrow { color: var(--accent); font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
       .intro { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; margin-bottom: 20px; }
       .intro h2 { margin: 8px 0 10px; font-size: clamp(26px, 3vw, 40px); line-height: 1.15; }
-      .intro p { margin: 0; color: #c8b7c8; }
-      .primary { background: #50415e; border-color: #756588; }
-      .summary { color: #d3c4d2; margin: 22px 0 16px; }
+      .intro p { margin: 0; color: var(--intro-text); }
+      .primary { background: var(--primary-bg); border-color: var(--primary-border); }
+      .summary { color: var(--summary); margin: 22px 0 16px; }
       .toolbar, .subtoolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
       .toolbar { margin: 16px 0 14px; }
       .subtoolbar { justify-content: space-between; margin-bottom: 8px; }
       .search { flex: 1 1 350px; min-width: 200px; }
       input {
-        width: 100%; border: 1px solid #70556c; border-radius: 9px;
-        background: #3a2438; padding: 11px 14px;
+        width: 100%; border: 1px solid var(--border); border-radius: 9px;
+        background: var(--input-bg); padding: 11px 14px;
       }
-      input::placeholder { color: #c4b1c1; }
+      input::placeholder { color: var(--muted); }
       .filters, .periods, .viewmodes, .sorters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-      .selected { border-color: #aebeff !important; color: #c6d1ff; box-shadow: inset 0 0 0 1px #aebeff; }
-      .sorters { color: #c4b1c1; }
-      .sorters select { background: #3a2438; }
-      .snapshot { color: #c4b1c1; font-size: 12px; margin: 7px 0 18px; }
+      .selected { border-color: var(--accent) !important; color: var(--selected-text); box-shadow: inset 0 0 0 1px var(--accent); }
+      .sorters { color: var(--muted); }
+      .sorters select { background: var(--input-bg); }
+      .snapshot { color: var(--muted); font-size: 12px; margin: 7px 0 18px; }
       .repo-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
       .repo-grid.compact { grid-template-columns: 1fr; gap: 8px; }
       .card {
-        min-width: 0; border: 1px solid #70556c; border-top: 3px solid #aebeff;
-        border-radius: 10px; background: #3b2439; padding: 16px 18px 14px;
+        min-width: 0; border: 1px solid var(--border); border-top: 3px solid var(--accent);
+        border-radius: 10px; background: var(--card-bg); padding: 16px 18px 14px;
       }
       .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
       .card h3 { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
-      .card-sub { margin-top: 4px; color: #c4b1c1; font-size: 12px; }
-      .badge { flex: 0 0 auto; padding: 3px 9px; border: 1px solid #8da7ed; border-radius: 20px; color: #bfd0ff; font-size: 11px; }
+      .card-sub { margin-top: 4px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+      .badge { flex: 0 0 auto; padding: 3px 9px; border: 1px solid var(--badge-border); border-radius: 20px; color: var(--badge-text); font-size: 11px; }
       .counts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 16px 0 13px; }
       .count strong { display: block; font-size: 27px; font-weight: 500; line-height: 1.15; }
-      .count span { color: #c4b1c1; font-size: 12px; }
-      .latest { min-height: 38px; border-top: 1px solid #5b3e56; padding-top: 10px; overflow-wrap: anywhere; }
-      .latest a { color: #f4e7f2; }
-      .latest small { display: block; color: #c4b1c1; margin-top: 4px; }
-      .card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; color: #c4b1c1; font-size: 11px; }
+      .count span { color: var(--muted); font-size: 12px; }
+      .latest { min-height: 38px; border-top: 1px solid var(--card-separator); padding-top: 10px; overflow-wrap: anywhere; }
+      .latest a { color: var(--latest-link); }
+      .latest small { display: block; color: var(--muted); margin-top: 4px; }
+      .card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; color: var(--muted); font-size: 11px; }
       .caught { padding: 5px 9px; font-size: 11px; }
-      .caught.done { color: #b6d6c3; }
-      .empty { color: #d1c1d0; border: 1px solid #70556c; border-radius: 10px; padding: 24px; }
-      .error { color: #ffd3d7; border-color: #aa5968; }
-      .loading { color: #c4b1c1; padding: 20px 0; }
+      .caught.done { color: var(--done); }
+      .empty { color: var(--empty); border: 1px solid var(--border); border-radius: 10px; padding: 24px; }
+      .error { color: var(--error-text); border-color: var(--error-border); }
+      .loading { color: var(--muted); padding: 20px 0; }
       @media (max-width: 1100px) { .repo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .topbar { flex-wrap: wrap; } }
       @media (max-width: 720px) {
         body { padding: 0 16px 24px; }
@@ -391,7 +446,19 @@ function renderHtml() {
     <div class="topbar">
       <div class="brand">
         <div class="logo">M</div>
-        <div><h1 id="brand-title">GitHub portfolio</h1><p>Daily portfolio practice</p></div>
+        <div>
+          <h1 id="brand-title">GitHub portfolio</h1>
+          <p>Daily portfolio practice</p>
+          <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch to light mode" title="Switch to light mode" disabled>
+            <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" />
+            </svg>
+            <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20.9 13A9 9 0 0 1 11 3.1 9 9 0 1 0 20.9 13Z" />
+            </svg>
+          </button>
+          <span id="theme-error" role="status"></span>
+        </div>
       </div>
       <div class="nav" role="tablist" aria-label="Portfolio views">
         <button class="selected" data-filter="all" role="tab" aria-selected="true">Projects</button>
@@ -454,6 +521,40 @@ function renderHtml() {
       <div id="repos" class="repo-grid"><p class="loading">Connecting to GitHub…</p></div>
     </main>
     <script>
+      const themeButton = document.getElementById("theme-toggle");
+      function applyTheme(theme) {
+        document.documentElement.dataset.portfolioTheme = theme;
+        const label = theme === "dark" ? "Switch to light mode" : "Switch to dark mode";
+        themeButton.setAttribute("aria-label", label);
+        themeButton.title = label;
+      }
+      fetch("/api/theme").then((response) => {
+        if (!response.ok) throw new Error("Could not load the saved theme.");
+        return response.json();
+      }).then(({ theme }) => {
+        applyTheme(theme);
+        themeButton.disabled = false;
+      }).catch((error) => {
+        document.getElementById("theme-error").textContent = error.message;
+      });
+      themeButton.addEventListener("click", async () => {
+        const theme = document.documentElement.dataset.portfolioTheme === "light" ? "dark" : "light";
+        themeButton.disabled = true;
+        try {
+          const response = await fetch("/api/theme", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ theme }),
+          });
+          if (!response.ok) throw new Error("Could not save the theme.");
+          applyTheme((await response.json()).theme);
+          document.getElementById("theme-error").textContent = "";
+        } catch (error) {
+          document.getElementById("theme-error").textContent = error.message;
+        } finally {
+          themeButton.disabled = false;
+        }
+      });
       let dashboard;
       let filter = "all";
       let period = "current";
@@ -501,10 +602,18 @@ function renderHtml() {
         } else {
           title.textContent = repo.name;
         }
+        const address = document.createElement("div");
+        address.className = "card-sub";
+        if (repoUrl) {
+          const parsed = new URL(repoUrl);
+          address.textContent = parsed.host + parsed.pathname.replace(/\\/$/, "");
+        } else {
+          address.textContent = repo.name;
+        }
         const subtitle = document.createElement("div");
         subtitle.className = "card-sub";
         subtitle.textContent = (repo.archived ? "Archived" : "Current") + " · active " + age(repo.activityAt);
-        titleBox.append(title, subtitle);
+        titleBox.append(title, address, subtitle);
         const badge = document.createElement("span");
         badge.className = "badge";
         badge.textContent = repo.needsYou ? "Needs you" : repo.archived ? "Archived" : "On track";
@@ -724,6 +833,21 @@ async function startServer(entry) {
             }
             if (request.method === "GET" && pathname === "/api/status") {
                 sendJson(response, 200, entry.status);
+                return;
+            }
+            if (request.method === "GET" && pathname === "/api/theme") {
+                sendJson(response, 200, { theme: await readTheme() });
+                return;
+            }
+            if (request.method === "POST" && pathname === "/api/theme") {
+                const origin = request.headers.origin;
+                if (origin && origin !== entry.serverInfo.url.slice(0, -1)) {
+                    sendJson(response, 403, { error: "Origin is not allowed." });
+                    return;
+                }
+                const body = await readRequestBody(request);
+                await writeTheme(body.theme);
+                sendJson(response, 200, { theme: body.theme });
                 return;
             }
             if (request.method === "POST" && pathname === "/api/refresh") {
