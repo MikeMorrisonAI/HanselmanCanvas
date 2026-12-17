@@ -13,7 +13,15 @@ This independent project was inspired by Scott Hanselman's video, [Folks are sle
 - A “Caught up” control. Its timestamps are stored locally under `$COPILOT_HOME/extensions/hanselman-canvas/artifacts/`; they are not written to GitHub.
 - An optional Ollama status indicator. It checks `http://127.0.0.1:11434/api/tags` and lists the number of locally installed models when available.
 
-The dashboard only reads repository data from GitHub. It does not create, edit, or close GitHub issues or pull requests. The Reviews view shows GitHub review requests; it does not run multi-model reviews.
+## Optional capabilities
+
+Open **Optional capabilities** to enable GitHub changes. The switch is off when a canvas instance starts and is not saved across extension restarts. Each operation requires confirmation in the canvas and in the host's confirmation dialog. If the host does not support confirmation, the operation is refused. Turning the switch off invalidates pending confirmations; it cannot cancel a request already in flight.
+
+- **Issues and pull requests:** use the buttons on each repository tile to list open items, create a new item, edit its title and body, or close it.
+- **Assigned issues & reviews:** use the button under “waiting on you” to open the assigned issues and review requests included in that count.
+- **Review requests:** the **Reviews** tab lists individual requests. Open one to read its description, follow its GitHub link to inspect the changes and discussion, and submit a comment, approval, or change request.
+
+GitHub enforces the active account's repository permissions. Item changes or a new PR head require reopening the item before submitting. If a result is uncertain, check GitHub before retrying. Multi-model reviews are not currently available.
 
 ## Requirements
 
